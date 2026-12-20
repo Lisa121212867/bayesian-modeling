@@ -1,0 +1,27 @@
+﻿G12 Cog-SUP - Level 02
+1.200 trials: 1.000 for the ratio and 200 controls.
+Free probit model without an intercept: beta_A = 1.245705, beta_B = 0.619968.
+Log-likelihood (1.000 choices) = -552.35595.
+Estimated A/B R = 2.00930. Conservative CI (at least 95%) [1.89099, 2.15298].
+Relative cue weights: A = 0.66770, B = 0.33230.
+Vote PSE for A = +2: -4.0186 | for A = -2: 4.0186.
+Does the CI contain 2? True. Does the CI contain 1? False.
+Is the CI entirely within [1.75, 2.25]? True.
+
+Ideal observer predictions, distinct from empirical estimates:
+R = 2, PSE = -4 and +4 Relative cue weights: A = 2/3 and B = 1/3
+Using the prior variance estimated in Level 01, the A, B and prior coefficients for each candidate are: 0.61793, 0.30896, 0.07311.
+
+Planned checks. 
+Individual p-values are two-sided and uncorrected. Adjusted p-values use Bonferroni correction across 8 tests.
+Mirror symmetry, vB=0.25, oriented B=-2: p = 1, adjusted p = 1.
+Mirror symmetry, vB=0.5, oriented B=-6: p = 0.64548, adjusted p = 1.
+Mirror symmetry, vB=0.5, oriented B=-4: p = 1, adjusted p = 1.
+Mirror symmetry, vB=0.5, oriented B=-2: p = 0.25819, adjusted p = 1.
+Target compensation (305/600, prediction 0.5000): p = 0.71334, adjusted p = 1.
+Equal-weight control (93/200, prediction 0.5000): p = 0.358, adjusted p = 1.
+Left flank (21/200, prediction 0.1241): p = 0.45434, adjusted p = 1.
+Right flank (178/200, prediction 0.8759): p = 0.66739, adjusted p = 1.
+A non-significant test does not prove equality.
+The ratio CI assumes a linear probit model without an intercept and independent trials.
+The error bars in the figure are pointwise 95% Clopper-Pearson confidence intervals for the proportions.

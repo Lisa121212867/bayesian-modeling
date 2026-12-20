@@ -289,7 +289,7 @@ def summary(success, coef, ll):
         output += [
             f"Estimated A/B R = {ratio:.5f}. "
             f"Conservative CI (at least 95%) [{low:.5f}, {high:.5f}].",
-            f"Relative cue weights, excluding the prior: "
+            f"Relative cue weights: "
             f"A = {a / (a + b):.5f}, "
             f"B = {b / (a + b):.5f}.",
             f"Vote PSE for A = +2: {-2 * ratio:.4f} | "
@@ -321,7 +321,7 @@ def summary(success, coef, ll):
         + ".",
 
         "",
-        "Planned checks. Some tests use overlapping data.",
+        "Planned checks. ",
         "Individual p-values are two-sided and uncorrected. "
         "Adjusted p-values use Bonferroni correction across 8 tests."
     ]
@@ -356,7 +356,6 @@ def summary(success, coef, ll):
     if any(p * len(tests) < .05 for _, p in tests[:4]):
         output.append(
             "Evidence against mirror symmetry. "
-            "Inspect the 8 proportions before interpreting the CI."
         )
 
     output += [
@@ -371,224 +370,235 @@ def summary(success, coef, ll):
 
 
 def figure(path, success=None, coef=None):
-    """Create one figure with two panels.
-    If no data are provided, plot theoretical predictions only.
-    """
+    """generate the pfigures"""
+
     import matplotlib.pyplot as plt
     from matplotlib.lines import Line2D
 
-    colors = ["#006D77", "#A84116"]
-
-    fig, axes = plt.subplots(
-        1, 2,
-        figsize=(10.5, 4.75),
-        sharey=True
-    )
-
-    fig.subplots_adjust(
-        left=.085,
-        right=.98,
-        bottom=.245,
-        top=.81,
-        wspace=.16
-    )
-
     theoretical = success is None
+    valid_ratio = not theoretical and min(coef) > 0
 
-    title = (
-        "Model predictions only"
-        if theoretical
-        else "G12 / Statements and votes"
-    )
+    color = "#264B63"
 
-    fig.text(
-        .085, .93,
-        title,
-        fontsize=15,
-        weight="bold",
-        color="#19334C"
-    )
+    with plt.rc_context({
+        "font.family": "serif",
+        "font.size": 11,
+        "axes.spines.top": False,
+        "axes.spines.right": False,
+        "axes.linewidth": .8,
+        "mathtext.fontset": "cm"
+    }):
 
-    if not theoretical and min(coef) > 0:
-        low, high = ratio_interval(fold_conditions(success))
-
-        fig.text(
-            .98, .93,
-            f"Estimated A/B = {coef[0] / coef[1]:.2f} | "
-            f"95% CI [{low:.2f}, {high:.2f}]",
-            ha="right",
-            fontsize=11,
-            color="#19334C"
-        )
-
-    for ax, a, color in zip(axes, [2, -2], colors):
-        x = np.linspace(-2 * a - 3, -2 * a + 3, 401)
-
-        ax.set_title(
-            f"Statement difference A = {a:+d}",
-            fontsize=12,
-            color=color,
-            pad=9
-        )
-
-        ax.axhline(.5, ls=":", color="#657B8B", lw=1.2)
-        ax.axvline(-2 * a, ls=":", color="#657B8B", lw=1.2)
-
-        ax.plot(
-            x,
-            ndtr((2 * a + x) / np.sqrt(3)),
-            color="#394657",
-            ls="--",
-            lw=1.9,
-            zorder=2
-        )
-
-        if not theoretical:
+        # fig 1 - psychometric curves
+        fig1, axes = plt.subplots(
+            1, 2,
+            figsize=(9, 4.5),
+            sharey=True)
+        fig1.subplots_adjust(
+            left=.12,
+            right=.97,
+            bottom=.28,
+            top=.90,
+            wspace=.20)
+        for ax, a in zip(axes, [2, -2]):
+            x = np.linspace(-2 * a - 3, -2 * a + 3, 401)
+            ax.set_title(
+                rf"$\Delta A = {a:+d}$",
+                fontsize=13)
+            ax.axhline(.5, color="grey", ls=":", lw=1)
+            ax.axvline(-2 * a, color="grey", ls=":", lw=1)
             ax.plot(
                 x,
-                ndtr(coef[0] * a + coef[1] * x),
-                color=color,
-                lw=2.2,
-                zorder=1
-            )
-
-            if min(coef) > 0:
+                ndtr((2 * a + x) / np.sqrt(3)),
+                color="black",
+                ls="--",
+                lw=1.5)
+            if not theoretical:
                 ax.plot(
-                    -a * coef[0] / coef[1],
-                    .5,
-                    marker="x",
-                    ms=9,
-                    mew=2,
+                    x,
+                    ndtr(coef[0] * a + coef[1] * x),
                     color=color,
-                    zorder=6
-                )
+                    lw=2)
+                if valid_ratio: # pse
+                    pse = -a * coef[0] / coef[1]
+                    ax.plot(
+                        pse, .5,
+                        marker="x",
+                        color=color,
+                        ms=8,
+                        mew=1.8)
+            for condition, n in CONDITIONS.items():
+                if condition[0] != a:
+                    continue
+                is_target = condition[3] == .5
+                if theoretical:
+                    y = prediction(condition)
+                    error = None
+                else:
+                    k = success[condition]
+                    y = k / n
+                    low, high = clopper_pearson(k, n)
+                    error = [[y - low], [high - y]]
+                ax.errorbar(
+                    condition[2],
+                    y,
+                    yerr=error,
+                    fmt="o" if is_target else "D",
+                    color=color if is_target else "black",
+                    mfc=color if is_target else "white",
+                    ms=5,
+                    capsize=3,
+                    lw=1,
+                    zorder=5)
+            ax.set(
+                xlim=(x[0], x[-1]),
+                ylim=(-.025, 1.025),
+                xticks=np.arange(x[0], x[-1] + 1),
+                yticks=[0, .25, .5, .75, 1],
+                xlabel=r"Vote difference ($\Delta B$)")
+        axes[0].set_ylabel(
+            r"Choice probability $P(S_1>S_2)$")
+        handles = [
 
-        for condition, n in CONDITIONS.items():
-            if condition[0] != a:
-                continue
-
-            is_target = condition[3] == .5
-            point_color = color if is_target else "#5B4689"
-
-            if theoretical:
-                y = prediction(condition)
-                error = None
-
-            else:
-                y = success[condition] / n
-
-                low, high = clopper_pearson(
-                    success[condition],
-                    n
-                )
-
-                error = [[y - low], [high - y]]
-
-            ax.errorbar(
-                condition[2],
-                y,
-                yerr=error,
-                fmt="o" if is_target else "s",
-                color=point_color,
-                mfc=point_color if is_target else "white",
-                mew=1.6,
-                ms=6,
-                capsize=3,
-                zorder=5
-            )
-
-        ax.set(
-            xlim=(x[0], x[-1]),
-            ylim=(-.025, 1.025),
-            xticks=np.arange(x[0], x[-1] + 1),
-            yticks=[0, .25, .5, .75, 1],
-            xlabel="Vote difference B (S1 − S2)"
-        )
-
-        ax.tick_params(length=0, pad=6)
-        ax.xaxis.labelpad = 8
-
-        ax.spines["right"].set_visible(False)
-        ax.spines["top"].set_visible(False)
-
-        for side in ["bottom", "left"]:
-            ax.spines[side].set_color("#A3B4BE")
-
-    axes[0].set_ylabel(
-        "Probability of judging S1 further right",
-        labelpad=9
-    )
-
-    handles = [
-        Line2D(
-            [], [],
-            color="#394657",
-            ls="--",
-            label="Ideal observer (2:1)"
-        ),
-        Line2D(
-            [], [],
-            color="#384E60",
-            ls="",
-            marker="o",
-            label="Target" if theoretical else "Observed (95% CI)"
-        ),
-        Line2D(
-            [], [],
-            color="#5B4689",
-            ls="",
-            marker="s",
-            mfc="white",
-            label="Equal reliability"
-        )
-    ]
-
-    if not theoretical:
-        handles += [
             Line2D(
-                [], [],
-                color="#384E60",
-                label="Free probit fit"
+                [], [], color="black", ls="--",
+                label=r"Ideal observer ($R=2$)"
             ),
             Line2D(
-                [], [],
-                color="#384E60",
-                marker="x",
-                ls="",
-                label="Fitted PSE"
+                [], [], color=color, marker="o", ls="",
+                label=(
+                    "Predicted probabilities"
+                    if theoretical
+                    else "Observed proportions (95% CI)"
+                )
+            ),
+            Line2D(
+                [], [], color="black", marker="D",
+                mfc="white", ls="",
+                label="Equal-reliability control"
             )
         ]
+        if not theoretical:
+            handles.append(
+                Line2D(
+                    [], [], color=color,
+                    label="Fitted probit model"
+                )
+            )
+            if valid_ratio:
+                handles.append(
+                    Line2D(
+                        [], [], color=color, marker="x", ls="",
+                        label="Estimated PSE"
+                    )
+                )
+        fig1.legend(
+            handles=handles,
+            loc="lower center",
+            ncol=2,
+            frameon=False,
+            bbox_to_anchor=(.5, .015),
+            fontsize=9)
 
-    fig.legend(
-        handles=handles,
-        ncol=len(handles),
-        loc="lower center",
-        frameon=False,
-        bbox_to_anchor=(.5, .015),
-        fontsize=10,
-        columnspacing=1.5
-    )
+        # fig 2 - relative cue weight R
+        fig2, ax = plt.subplots(figsize=(7, 3.2))
+        fig2.subplots_adjust(
+            left=.10,
+            right=.95,
+            bottom=.32,
+            top=.78)
+        ax.axvspan(
+            1.75, 2.25,
+            color="grey",
+            alpha=.12,
+            label="Tolerance interval")
+        ax.axvline(
+            1,
+            color="grey",
+            ls=":",
+            lw=1.5,
+            label=r"Equal weights ($R=1$)")
+        ax.axvline(
+            2,
+            color="black",
+            ls="--",
+            lw=1.5,
+            label=r"Target ratio ($R=2$)")
+        limits = [.75, 2.50]
+        if theoretical:
+            ax.plot(2, 0, "o", color=color, ms=7)
+            ax.set_title("Theoretical weight ratio: 2")
+        elif valid_ratio:
+            ratio = coef[0] / coef[1]
+            low, high = ratio_interval(
+                fold_conditions(success))
+            limits.append(ratio)
+            ax.plot(
+                ratio, 0,
+                marker="o",
+                color=color,
+                ms=7,
+                zorder=5)
+            if np.isfinite([low, high]).all():
+                ax.hlines(
+                    0, low, high,
+                    color=color,
+                    lw=2)
+                ax.vlines(
+                    [low, high],
+                    -.045, .045,
+                    color=color,
+                    lw=1.5)
+                limits.extend([low, high])
+                ax.set_title(
+                    rf"$\hat{{R}}={ratio:.3f}$"
+                    f"   |   95% CI [{low:.3f}, {high:.3f}]")
+            else:
+                ax.set_title(
+                    rf"$\hat{{R}}={ratio:.3f}$"
+                    "   --   Unbounded confidence interval")
+        else:
+            ax.set_title("Positive cue weight ratio not supported")
 
-    for extension in (".pdf", ".png"):
-        fig.savefig(
-            path.with_suffix(extension),
-            dpi=300,
-            facecolor="white"
-        )
+        ax.set(
+            xlim=(min(limits) - .1, max(limits) + .1),
+            ylim=(-.25, .25),
+            yticks=[],
+            xlabel=r"Relative cue weight $R=\beta_A/\beta_B$")
+        ax.spines["left"].set_visible(False)
+        ax.legend(
+            loc="upper center",
+            bbox_to_anchor=(.5, -.43),
+            ncol=3,
+            frameon=False,
+            fontsize=9)
 
-    if SHOW:
-        plt.show()
-    else:
-        plt.close(fig)
-
+        ratio_path = path.with_name(
+            "theoretical_weight_ratio"
+            if theoretical
+            else "weight_ratio")
+        for extension in (".pdf", ".png"):
+            fig1.savefig(
+                path.with_suffix(extension),
+                dpi=300,
+                bbox_inches="tight",
+                facecolor="white")
+            fig2.savefig(
+                ratio_path.with_suffix(extension),
+                dpi=300,
+                bbox_inches="tight",
+                facecolor="white")
+        if SHOW:
+            plt.show()
+        else:
+            plt.close(fig1)
+            plt.close(fig2)
 
 def analyze(path):
     success = read(path)
     coef, ll = ajust(success)
-
     output_dir = path.parent / ("analysis_" + path.stem)
     output_dir.mkdir(exist_ok=True)
-
     text = summary(success, coef, ll)
     print(text)
 
@@ -604,7 +614,6 @@ def analyze(path):
     ) as file:
 
         writer = csv.writer(file)
-
         writer.writerow([
             "condition",
             *INPUT.split(",")[1:],
