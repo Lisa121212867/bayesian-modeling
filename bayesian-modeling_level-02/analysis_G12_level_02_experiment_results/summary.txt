@@ -10,7 +10,7 @@ Is the CI entirely within [1.75, 2.25]? True.
 
 Ideal observer predictions, distinct from empirical estimates:
 R = 2, PSE = -4 and +4 Relative cue weights: A = 2/3 and B = 1/3
-Using the prior variance estimated in Level 01, the A, B and prior coefficients for each candidate are: 0.61793, 0.30896, 0.07311.
+Using the prior variance estimated in Level 01, the A, B and prior coefficients for each candidate are: 0.61493, 0.30746, 0.07761.
 
 Planned checks. 
 Individual p-values are two-sided and uncorrected. Adjusted p-values use Bonferroni correction across 8 tests.

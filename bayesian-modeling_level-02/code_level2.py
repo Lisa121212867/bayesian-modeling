@@ -11,8 +11,8 @@ from scipy.stats import beta, binom, binomtest, fisher_exact
 
 FILE = Path(__file__).resolve().parent
 SHOW = True
-VAR_PRIOR = 2.113 # calculated with level 1
-MU_PRIOR = -0.607 # calculated with level 1
+VAR_PRIOR = 1.9809 # calculated with level 1
+MU_PRIOR = -0.5654 # calculated with level 1
 INPUT = "Trial,S1_A_val,S1_A_var,S1_B_val,S1_B_var,S2_A_val,S2_A_var,S2_B_val,S2_B_var"
 OUTPUT = "Group,Level," + INPUT + ",Decision (S1>S2)"
 # each line gives (A1, vA1, B1, vB1, A2, vA2, B2, vB2)
