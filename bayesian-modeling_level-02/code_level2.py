@@ -7,7 +7,7 @@ from collections import Counter
 import numpy as np
 from scipy.special import ndtr, ndtri, log_ndtr
 from scipy.optimize import minimize
-from scipy.stats import beta, binom, binomtest, fisher_exact
+from scipy.stats import beta
 
 FILE = Path(__file__).resolve().parent
 SHOW = True
@@ -23,28 +23,6 @@ for i in (-1, 1):
     for b, vb, rep in [(-6, .5, 100), (-4, .5, 300), (-2, .5, 100), (-2, .25, 100)]:
         CONDITIONS[(2*i, .25, b*i, vb, 0, .25, 0, vb)] = rep
 
-
-def plan():
-    rows = list(Counter(CONDITIONS).elements())
-    seed = 20261219 # fisher-yates reproductible
-    for i in range(len(rows)-1, 0, -1):
-        seed = (1664525*seed + 1013904223) % 2**32
-        j = (i+1)*seed // 2**32
-        rows[i], rows[j] = rows[j], rows[i]
-    return rows
-
-
-def write_plan():
-    text = INPUT + "\r\n"
-    for i, row in enumerate(plan(), 1):
-        text += str(i) + "," + ",".join(format(x, "g") for x in row) + "\r\n"
-    path = FILE / "G12_level_02_input.csv"
-    if path.exists() and path.read_bytes() != text.encode("ascii"):
-        raise ValueError("the existing csv differed from the plan; please move it")
-    path.write_bytes(text.encode("ascii"))
-    print(path)
-
-
 # 1. general model - for one given candidate, posterior is gaussian
 def weight(va, vb, t=VAR_PRIOR):
     """coef for statement, vote and prior of the a posteriori mean"""
@@ -52,7 +30,6 @@ def weight(va, vb, t=VAR_PRIOR):
         raise ValueError("please verify all the variances")
     precisions = np.array([1/va, 1/vb, 1/t])
     return precisions / precisions.sum()
-
 
 def gen_prob(row, mu=MU_PRIOR, t=VAR_PRIOR):
     """give exact P(choice 1)"""
@@ -62,7 +39,6 @@ def gen_prob(row, mu=MU_PRIOR, t=VAR_PRIOR):
     mean = u1*a1 + w1*b1 - u2*a2 - w2*b2 + (h1-h2)*mu
     variance = u1**2*va1 + w1**2*vb1 + u2**2*va2 + w2**2*vb2
     return ndtr(mean / np.sqrt(variance))
-
 
 def prediction(row):
     """for paired variances between candidates S1 et S2"""
@@ -85,7 +61,6 @@ def rows_csv(path):
             if len(row) == 1:
                 row = next(csv.reader([row[0]]))
             yield [x.strip() for x in row]
-
 
 def read(path):
     rows = rows_csv(path)
@@ -119,17 +94,14 @@ def choose():
 
     if len(csv) == 0:
         raise FileNotFoundError("no file found")
-
     if len(csv) > 1:
         raise ValueError("more than one file has 'experiment_results' in its name. keep only one")
-
     return csv[0]
 
 
 # 3. comportemental estimation of the values with the agent
-
 def ajust(success):
-    """this fits a binomial probit model by MLE, without an intercept (the model assumes symmetry)"""    
+    """this fits a binomial probit model by MLE, without an intercept"""    
     rows = [l for l in CONDITIONS if l[3] == .5]
     X = np.array([[l[0]-l[4], l[2]-l[6]] for l in rows], dtype=float)
     k = np.array([success[l] for l in rows])
@@ -150,13 +122,11 @@ def ajust(success):
         raise RuntimeError("we couldn't optimize, sorry")
     return opt.x, -opt.fun*n.sum()
 
-
 def clopper_pearson(k, n, alpha=.05):
     """two-sided clopper-pearson binomial confidence interval"""
     lo = 0. if k == 0 else beta.ppf(alpha/2, k, n-k+1)
     hi = 1. if k == n else beta.isf(alpha/2, k+1, n-k)
     return lo, hi
-
 
 def fold_conditions(success):
     """this reverses responses for A = -2 then combines mirror conditions"""
@@ -169,26 +139,12 @@ def fold_conditions(success):
         )
     return grouped
 
-
 def total(pair):
     """sum the numbers of successes and trials across mirror conditions"""
     return tuple(map(sum, zip(*pair)))
 
-
 def ratio_interval(pairs):
-    """conservative confidence interval for the weight ratio R.
-    the interval is obtained by projecting three simultaneous binomial confidence intervals
-
-    after reflecting the mirror conditions:
-        z(b) = 2 * beta_A + b * beta_B
-
-    where:
-        g = z(-4)
-        d = (z(-2) - z(-6)) / 2 = 2 * beta_B
-
-    thus:
-        R = 2 + g / d
-    """
+    """conservative confidence interval for the weight ratio R."""
     z = {
         b: ndtri(
             clopper_pearson(
@@ -221,55 +177,6 @@ def ratio_interval(pairs):
 
     return min(bounds), max(bounds)
 
-
-# 4. determine the number of trials before data collection
-
-def assurance(flank=100, center=300, margin=.25):
-    """compute the prob assuming R = 2 that the confidence interval is entirely contained in 2 -+ margin"""
-
-    def lower_bounds(n):
-        k = np.arange(n + 1)
-        return np.r_[
-            -np.inf,
-            ndtri(beta.ppf(.05 / 6, k[1:], n - k[1:] + 1))
-        ]
-
-    n, m = 2 * flank, 2 * center
-    flank_lower, center_lower = lower_bounds(n), lower_bounds(m)
-
-    # reversing successes/failures for the left flank gives it the same distribution as the right one
-    p = ndtr(2 / np.sqrt(3))
-    flank_prob = binom.pmf(np.arange(n + 1), n, p)
-    center_prob = binom.pmf(np.arange(m + 1), m, .5)
-    denominator_min = (
-        flank_lower[:, None] + flank_lower[None, :]
-    ) / 2
-    masses = np.outer(flank_prob, flank_prob)
-
-    # Infinite bounds make the resulting interval uninformative.
-    denominator_min[-1, :] = -np.inf
-    denominator_min[:, -1] = -np.inf
-
-    order = np.argsort(denominator_min.ravel())
-
-    cumulative = np.r_[
-        np.cumsum(masses.ravel()[order][::-1])[::-1],
-        0.
-    ]
-
-    threshold = np.maximum(
-        -center_lower,
-        -center_lower[::-1]
-    ) / margin
-
-    indices = np.searchsorted(
-        denominator_min.ravel()[order],
-        threshold
-    )
-
-    return center_prob @ cumulative[indices]
-
-
 def summary(success, coef, ll):
     pairs = fold_conditions(success)
     low, high = ratio_interval(pairs)
@@ -280,12 +187,10 @@ def summary(success, coef, ll):
         "1.200 trials: 1.000 for the ratio and 200 controls.",
         f"Free probit model without an intercept: "
         f"beta_A = {a:.6f}, beta_B = {b:.6f}.",
-        f"Log-likelihood (1.000 choices) = {ll:.5f}."
     ]
 
     if b > 0 and a > 0:
         ratio = a / b
-
         output += [
             f"Estimated A/B R = {ratio:.5f}. "
             f"Conservative CI (at least 95%) [{low:.5f}, {high:.5f}].",
@@ -299,13 +204,11 @@ def summary(success, coef, ll):
             f"Is the CI entirely within [1.75, 2.25]? "
             f"{low >= 1.75 and high <= 2.25}."
         ]
-
         if not (1 < ratio < 3):
             output.append(
                 "Warning: the fitted PSE is at the boundary "
                 "or outside the sampled range."
             )
-
     else:
         output.append("A slope is zero or negative. Do not interpret the ratio as positive cue weights.")
 
@@ -321,65 +224,19 @@ def summary(success, coef, ll):
         + ".",
 
         "",
-        "Planned checks. ",
-        "Individual p-values are two-sided and uncorrected. "
-        "Adjusted p-values use Bonferroni correction across 8 tests."
-    ]
-
-    tests = []
-
-    for (vb, x), pair in sorted(pairs.items()):
-        (u, n), (v, m) = pair
-        tests.append((
-            f"Mirror symmetry, vB={vb}, oriented B={x}",
-            fisher_exact([[u, n - u], [v, m - v]])[1]
-        ))
-
-    for key, name, p in [
-        ((.5, -4), "Target compensation", .5),
-        ((.25, -2), "Equal-weight control", .5),
-        ((.5, -6), "Left flank", ndtr(-2 / np.sqrt(3))),
-        ((.5, -2), "Right flank", ndtr(2 / np.sqrt(3)))
-    ]:
-        k, n = total(pairs[key])
-        tests.append((
-            f"{name} ({k}/{n}, prediction {p:.4f})",
-            binomtest(k, n, p).pvalue
-        ))
-
-    for name, p in tests:
-        adjusted_p = min(1, p * len(tests))
-        output.append(
-            f"{name}: p = {p:.5g}, adjusted p = {adjusted_p:.5g}."
-        )
-
-    if any(p * len(tests) < .05 for _, p in tests[:4]):
-        output.append(
-            "Evidence against mirror symmetry. "
-        )
-
-    output += [
-        "A non-significant test does not prove equality.",
         "The ratio CI assumes a linear probit model without "
         "an intercept and independent trials.",
         "The error bars in the figure are pointwise 95% "
         "Clopper-Pearson confidence intervals for the proportions."
     ]
-
     return "\n".join(output)
 
-
-def figure(path, success=None, coef=None):
+def figure(path, success, coef):
     """generate the pfigures"""
-
     import matplotlib.pyplot as plt
     from matplotlib.lines import Line2D
-
-    theoretical = success is None
-    valid_ratio = not theoretical and min(coef) > 0
-
+    valid_ratio = min(coef) > 0
     color = "#264B63"
-
     with plt.rc_context({
         "font.family": "serif",
         "font.size": 11,
@@ -413,32 +270,27 @@ def figure(path, success=None, coef=None):
                 color="black",
                 ls="--",
                 lw=1.5)
-            if not theoretical:
+            ax.plot(
+                x,
+                ndtr(coef[0] * a + coef[1] * x),
+                color=color,
+                lw=2)
+            if valid_ratio: # pse
+                pse = -a * coef[0] / coef[1]
                 ax.plot(
-                    x,
-                    ndtr(coef[0] * a + coef[1] * x),
+                    pse, .5,
+                    marker="x",
                     color=color,
-                    lw=2)
-                if valid_ratio: # pse
-                    pse = -a * coef[0] / coef[1]
-                    ax.plot(
-                        pse, .5,
-                        marker="x",
-                        color=color,
-                        ms=8,
-                        mew=1.8)
+                    ms=8,
+                    mew=1.8)
             for condition, n in CONDITIONS.items():
                 if condition[0] != a:
                     continue
                 is_target = condition[3] == .5
-                if theoretical:
-                    y = prediction(condition)
-                    error = None
-                else:
-                    k = success[condition]
-                    y = k / n
-                    low, high = clopper_pearson(k, n)
-                    error = [[y - low], [high - y]]
+                k = success[condition]
+                y = k / n
+                low, high = clopper_pearson(k, n)
+                error = [[y - low], [high - y]]
                 ax.errorbar(
                     condition[2],
                     y,
@@ -467,9 +319,7 @@ def figure(path, success=None, coef=None):
             Line2D(
                 [], [], color=color, marker="o", ls="",
                 label=(
-                    "Predicted probabilities"
-                    if theoretical
-                    else "Observed proportions (95% CI)"
+                    "Observed proportions (95% CI)"
                 )
             ),
             Line2D(
@@ -478,20 +328,19 @@ def figure(path, success=None, coef=None):
                 label="Equal-reliability control"
             )
         ]
-        if not theoretical:
+        handles.append(
+            Line2D(
+                [], [], color=color,
+                label="Fitted probit model"
+            )
+        )
+        if valid_ratio:
             handles.append(
                 Line2D(
-                    [], [], color=color,
-                    label="Fitted probit model"
+                    [], [], color=color, marker="x", ls="",
+                    label="Estimated PSE"
                 )
             )
-            if valid_ratio:
-                handles.append(
-                    Line2D(
-                        [], [], color=color, marker="x", ls="",
-                        label="Estimated PSE"
-                    )
-                )
         fig1.legend(
             handles=handles,
             loc="lower center",
@@ -525,10 +374,7 @@ def figure(path, success=None, coef=None):
             lw=1.5,
             label=r"Target ratio ($R=2$)")
         limits = [.75, 2.50]
-        if theoretical:
-            ax.plot(2, 0, "o", color=color, ms=7)
-            ax.set_title("Theoretical weight ratio: 2")
-        elif valid_ratio:
+        if valid_ratio:
             ratio = coef[0] / coef[1]
             low, high = ratio_interval(
                 fold_conditions(success))
@@ -574,9 +420,7 @@ def figure(path, success=None, coef=None):
             fontsize=9)
 
         ratio_path = path.with_name(
-            "theoretical_weight_ratio"
-            if theoretical
-            else "weight_ratio")
+            "weight_ratio")
         for extension in (".pdf", ".png"):
             fig1.savefig(
                 path.with_suffix(extension),
@@ -601,18 +445,15 @@ def analyze(path):
     output_dir.mkdir(exist_ok=True)
     text = summary(success, coef, ll)
     print(text)
-
     (output_dir / "summary.txt").write_text(
         text + "\n",
         encoding="utf-8-sig"
     )
-
     with (output_dir / "conditions.csv").open(
         "w",
         encoding="utf-8",
         newline=""
     ) as file:
-
         writer = csv.writer(file)
         writer.writerow([
             "condition",
@@ -629,13 +470,11 @@ def analyze(path):
         for condition, n in CONDITIONS.items():
             k = success[condition]
             is_target = condition[3] == .5
-
             fit = (
                 ndtr(coef @ [condition[0], condition[2]])
                 if is_target
                 else ""
             )
-
             writer.writerow([
                 "target" if is_target else "control",
                 *condition,
@@ -646,10 +485,8 @@ def analyze(path):
                 prediction(condition),
                 fit
             ])
-
     print("Results saved in", output_dir)
     figure(output_dir / "psychometric_curve", success, coef)
-
 
 def main():
     global SHOW
@@ -660,44 +497,9 @@ def main():
         action="store_true",
         dest="no_display"
     )
-
-    mode = parser.add_mutually_exclusive_group()
-    mode.add_argument("--plan", action="store_true")
-    mode.add_argument("--budget", action="store_true")
-    mode.add_argument(
-        "--theory",
-        "--theorie",
-        action="store_true",
-        dest="theory"
-    )
-
     args = parser.parse_args()
     SHOW = SHOW and not args.no_display
-
-    if args.plan:
-        write_plan()
-
-    elif args.budget:
-        for flank, center in [
-            (100, 100),
-            (100, 200),
-            (100, 250),
-            (100, 300),
-            (200, 200)
-        ]:
-            total_trials = 4 * flank + 2 * center + 200
-
-            print(
-                f"{total_trials} trials, flank {flank}, "
-                f"center {center}, controls 2 x 100: "
-                f"{assurance(flank, center):.4%}"
-            )
-
-    elif args.theory:
-        figure(FILE / "theoretical_predictions")
-        
-    else:
-        analyze(choose())
+    analyze(choose())
 
 if __name__ == "__main__":
     main()
